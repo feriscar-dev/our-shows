@@ -1,0 +1,5 @@
+# Personal data and local-only files never go to GitHub
+*.json
+!manifest.json
+index.original.html
+*.md

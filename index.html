@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Security policy: only this site's own scripts run; the app may only talk to TVmaze. Everything else is blocked. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://static.tvmaze.com; connect-src https://api.tvmaze.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Our Shows">
+<meta name="theme-color" content="#12100f">
+<title>Our Shows</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#12100f; --panel:#1c1917; --panel2:#262220; --line:#34302c;
+    --text:#f3ede6; --muted:#a39a90; --accent:#ff7a59; --accent2:#ffb86b; --ok:#7bd88f; --bad:#ff8a8a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:"DM Sans",system-ui,sans-serif;font-size:16px}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(96px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
+  button{font:inherit;color:inherit;cursor:pointer}
+  button:disabled{opacity:.4;cursor:default}
+  a{color:var(--accent)}
+  .wrap{max-width:720px;margin:0 auto;padding:16px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 4px}
+  h1{font-family:Fraunces,serif;font-weight:600;font-size:30px;margin:0;letter-spacing:-.5px}
+  h1 span{color:var(--accent)}
+  .iconbtn{background:var(--panel);border:1px solid var(--line);border-radius:12px;width:42px;height:42px;display:grid;place-items:center}
+  .sync{font-size:12px;color:var(--muted);margin:2px 0 14px;min-height:16px}
+  .sync.warn{color:var(--accent2)}
+  .sync button{background:none;border:0;color:var(--accent);font-size:12px;padding:0;text-decoration:underline}
+  .tabs{display:flex;gap:8px;overflow-x:auto;margin:4px -16px 10px;padding:0 16px;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:none;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:14px;color:var(--muted);white-space:nowrap}
+  .tab b{font-weight:700;margin-left:5px}
+  .tab.hot b{color:var(--accent)}
+  .tab.on{background:var(--text);color:var(--bg);border-color:var(--text)}
+  .tab.on b{color:var(--bg)}
+  .who{display:flex;gap:6px;margin-bottom:14px}
+  .who button{flex:1;background:transparent;border:1px solid var(--line);border-radius:10px;padding:7px 4px;font-size:13px;color:var(--muted)}
+  .who button.on{border-color:var(--accent);color:var(--accent)}
+  .list{display:flex;flex-direction:column;gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px}
+  .card .top{display:flex;gap:12px;align-items:center}
+  .poster{flex:none;width:52px;height:76px;border-radius:8px;background:var(--panel2) center/cover no-repeat;display:grid;place-items:center;color:var(--muted);font-size:11px;text-align:center;overflow:hidden}
+  .poster.big{width:92px;height:134px}
+  .card .main{flex:1;min-width:0;cursor:pointer}
+  .title{font-weight:700;font-size:17px;line-height:1.25;word-break:break-word}
+  .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:12px}
+  .pill{background:var(--panel2);border-radius:999px;padding:3px 9px;color:var(--muted)}
+  .pill.svc{color:var(--text)}
+  .pill.new{background:rgba(255,122,89,.16);color:var(--accent);font-weight:700}
+  .pill.stars{color:var(--accent2);letter-spacing:1px}
+  .next{font-size:14px;color:var(--muted);margin-top:7px}
+  .next b{color:var(--text);font-weight:500}
+  .bar{height:4px;background:var(--panel2);border-radius:4px;margin-top:10px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--ok);border-radius:4px}
+  .check{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid var(--accent);background:transparent;color:var(--accent);display:grid;place-items:center}
+  .check svg{width:20px;height:20px}
+  .check.done{background:var(--ok);border-color:var(--ok);color:#0d1a10}
+  .group h3{font-size:15px;margin:0 0 8px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+  .group h3 .t{display:flex;gap:10px;align-items:center;cursor:pointer;min-width:0}
+  .group h3 .poster{width:30px;height:44px;border-radius:5px}
+  .group h3 button{background:none;border:0;color:var(--accent);font-size:13px;padding:0;flex:none}
+  .eprow{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+  .eprow .info{flex:1;min-width:0}
+  .eprow .code{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .eprow .name{font-size:15px;word-break:break-word}
+  .eprow .when{font-size:12px;color:var(--muted)}
+  .eprow .when.fresh{color:var(--accent);font-weight:700}
+  .eprow .check{width:36px;height:36px}
+  .more{font-size:13px;color:var(--muted);padding-top:6px}
+  .daylabel{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent2);margin:12px 2px 2px}
+  .empty{text-align:center;color:var(--muted);padding:48px 16px;line-height:1.5}
+  .empty b{display:block;color:var(--text);font-size:18px;margin-bottom:6px}
+  .fab{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));background:var(--accent);color:#1a0d08;border:0;border-radius:999px;padding:15px 22px;font-weight:700;font-size:16px;box-shadow:0 8px 24px rgba(255,122,89,.35);z-index:5}
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
+  .scrim.open{opacity:1;pointer-events:auto}
+  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:92vh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--panel);border-radius:22px 22px 0 0;border-top:1px solid var(--line);padding:10px 18px calc(22px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s ease;z-index:11;max-width:720px;margin:0 auto}
+  .sheet.open{transform:none}
+  .grab{width:40px;height:4px;border-radius:4px;background:var(--line);margin:0 auto 12px}
+  .sheet h2{font-family:Fraunces,serif;font-weight:600;font-size:22px;margin:0 0 6px}
+  .sheet h4{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:24px 0 8px}
+  .head{display:flex;gap:14px;align-items:flex-start}
+  .head .txt{flex:1;min-width:0}
+  .summary{font-size:13px;color:var(--muted);line-height:1.45;margin-top:6px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+  label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
+  input[type=text],input[type=search],input[type=number],textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);font:inherit;outline:none}
+  input:focus,textarea:focus{border-color:var(--accent)}
+  textarea{min-height:70px;resize:vertical}
+  textarea.code{font-family:ui-monospace,Menlo,monospace;font-size:12px;min-height:120px}
+  .seg{display:flex;flex-wrap:wrap;gap:6px}
+  .seg button{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:14px;color:var(--muted)}
+  .seg button.on{border-color:var(--accent);color:var(--text);background:rgba(255,122,89,.12)}
+  .row{display:flex;gap:10px;align-items:flex-end}
+  .row>*{flex:1}
+  .rate{display:flex;gap:4px}
+  .rate button{background:none;border:0;font-size:30px;color:var(--line);padding:0 2px}
+  .rate button.on{color:var(--accent2)}
+  .actions{display:flex;gap:10px;margin-top:18px}
+  .btn{flex:1;border-radius:12px;padding:13px;border:1px solid var(--line);background:var(--panel2);font-weight:700}
+  .btn.small{flex:none;padding:12px 16px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#1a0d08}
+  .btn.danger{color:var(--bad)}
+  .link{background:none;border:0;color:var(--accent);font-size:14px;padding:10px 0}
+  .confirm{display:none;margin-top:12px;padding:12px;border:1px solid #ff8a8a55;border-radius:12px;font-size:14px}
+  .confirm.show{display:block}
+  .season{background:var(--bg);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;overflow:hidden}
+  .season summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:12px 14px;cursor:pointer;font-weight:500}
+  .season summary::-webkit-details-marker{display:none}
+  .season summary span{font-size:13px;color:var(--muted);font-weight:400}
+  .season .body{padding:0 14px 8px}
+  .season .tools{display:flex;gap:14px;padding:2px 0 6px}
+  .season .tools button{background:none;border:0;color:var(--accent);font-size:13px;padding:4px 0}
+  .hint{font-size:13px;color:var(--muted);line-height:1.45}
+  .hint:empty{display:none}
+  .result{display:flex;gap:12px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:left;width:100%}
+  .result .title{font-size:16px}
+  .result .sub{font-size:13px;color:var(--muted);margin-top:3px}
+  .result .added{font-size:12px;color:var(--ok);margin-top:3px}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .box{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px;line-height:1.45}
+  .box ol{margin:6px 0 0;padding-left:20px}
+  .box li{margin:4px 0}
+  .box code{background:var(--panel2);padding:1px 5px;border-radius:5px;font-size:12px;word-break:break-all}
+  .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:20;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
+  .toast.show{opacity:1;transform:translateX(-50%)}
+  .credit{font-size:11px;color:var(--muted);text-align:center;margin-top:28px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Our <span>Shows</span></h1>
+    <button class="iconbtn" id="settingsBtn" aria-label="Settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+    </button>
+  </header>
+  <div class="sync" id="sync"></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="who" id="who"></div>
+  <div class="list" id="list"></div>
+  <div class="credit">Show data from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a></div>
+</div>
+
+<button class="fab" id="addBtn">+ Add show</button>
+<div class="scrim" id="scrim"></div>
+
+<!-- Add show -->
+<div class="sheet" id="addSheet" role="dialog" aria-modal="true">
+  <div class="grab"></div>
+  <h2>Add a show</h2>
+  <form class="row" id="findForm" style="margin-top:10px">
+    <input type="search" id="findQ" placeholder="Search by title" autocomplete="off" enterkeyhint="search">
+    <button type="submit" class="btn small primary">Search</button>
+  </form>
+  <div class="hint" id="findNote" style="margin-top:10px"></div>
+  <div id="findResults" class="list" style="margin-top:10px"></div>
+</div>
+
+<!-- Show detail -->
+<div class="sheet" id="showSheet" role="dialog" aria-modal="true">
+  <div class="grab"></div>
+  <div class="head">
+    <div class="poster big" id="dPoster"></div>
+    <div class="txt">
+      <h2 id="dTitle"></h2>
+      <div class="hint" id="dSub"></div>
+      <div class="summary" id="dSummary"></div>
+    </div>
+  </div>
+
+  <h4>Episodes</h4>
+  <div class="hint" id="epStatus" style="margin-bottom:10px"></div>
+  <div class="row" id="upToRow" style="margin-bottom:12px">
+    <div><label for="upS">Watched up to season</label><input type="number" id="upS" min="1" inputmode="numeric"></div>
+    <div><label for="upE">episode</label><input type="number" id="upE" min="0" inputmode="numeric"></div>
+    <button type="button" class="btn small" id="upToBtn">Set</button>
+  </div>
+  <div id="seasons"></div>
+  <button type="button" class="link" id="refreshBtn">↻ Refresh from TVmaze</button>
+
+  <h4>Details</h4>
+  <label>Status</label>
+  <div class="seg" id="fStatus"></div>
+  <label>Who's watching</label>
+  <div class="seg" id="fWho"></div>
+  <label>Rating</label>
+  <div class="rate" id="fRate"></div>
+  <label for="fNotes">Notes</label>
+  <textarea id="fNotes" maxlength="1000" placeholder="Who recommended it, anything to remember…"></textarea>
+  <div class="actions">
+    <button type="button" class="btn danger" id="delBtn" style="flex:none">Remove</button>
+    <button type="button" class="btn primary" id="doneBtn">Done</button>
+  </div>
+  <div class="confirm" id="confirm">
+    Remove this show and its watch history for both of you? This can't be undone.
+    <div class="actions">
+      <button type="button" class="btn" id="confirmNo">Keep it</button>
+      <button type="button" class="btn primary" id="confirmYes">Remove</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="sheet" id="setSheet" role="dialog" aria-modal="true">
+  <div class="grab"></div>
+  <h2>Settings</h2>
+  <label for="nameA">First person</label>
+  <input type="text" id="nameA" maxlength="30">
+  <label for="nameB">Second person</label>
+  <input type="text" id="nameB" maxlength="30">
+  <div class="actions"><button type="button" class="btn primary" id="saveNames">Save names</button></div>
+
+  <h4>Backup</h4>
+  <div class="hint">Your list lives only on this phone. Save a backup now and then to iCloud Drive or Google Drive, so you can restore it if the phone is lost or the browser clears its data.</div>
+  <div class="hint" id="backupAge" style="margin-top:6px"></div>
+  <div class="actions">
+    <button type="button" class="btn primary" id="exportBtn">Save backup</button>
+    <button type="button" class="btn" id="importBtn">Import file</button>
+  </div>
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
+  <div class="hint" style="margin-top:8px">Import accepts an Our Shows backup or a SeriesGuide export. Imported shows are added to your list; shows you already have get their watched episodes merged.</div>
+  <div class="box" id="importMsg" style="margin-top:10px;display:none"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
