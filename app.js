@@ -12,6 +12,9 @@ const STATUSES = [
 ];
 const STATUS_IDS = new Set(STATUSES.map(s=>s.id));
 const ACTIVE = new Set(["watching","paused","next"]);
+// Streaming services you can pick as "where we watch it" (overrides the TVmaze network).
+const SERVICES = [["max","Max"],["hulu","Hulu"],["netflix","Netflix"],["disney","Disney+"],["prime","Prime Video"],["peacock","Peacock"],["appletv","Apple TV+"]];
+const SERVICE_IDS = new Set(SERVICES.map(x=>x[0]));
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const TVM = "https://api.tvmaze.com";
 const $ = id => document.getElementById(id);
@@ -47,6 +50,7 @@ function cleanShow(raw){
     title: str(raw.title, 200) || "Untitled",
     image: safeImg(raw.image),
     service: str(raw.service, 60),
+    watchOn: SERVICE_IDS.has(raw.watchOn) ? raw.watchOn : "",
     year: /^\d{4}$/.test(raw.year||"") ? raw.year : "",
     status: STATUS_IDS.has(raw.status) ? raw.status : "watching",
     who: ["both","a","b"].includes(raw.who) ? raw.who : "both",
@@ -278,14 +282,19 @@ function stats(s){
 }
 
 /* ================= UI state ================= */
-let tab = "new", whoFilter = "all", openId = null;
+let tab = "new", whoFilter = "all", openId = null, progFilter = "all";
+let svcFilter = typeof ls.get("ourshows.svcFilter","all")==="string" ? ls.get("ourshows.svcFilter","all") : "all";
 const openSeasons = new Set();
 const whoLabel = w => w==="a"?Store.names.a : w==="b"?Store.names.b : "Together";
 const whoOk = s => whoFilter==="all" || (s.who||"both")===whoFilter;
+// The service shown on a show: your override if you set one, otherwise TVmaze's network.
+const svcLabel = s => (s.watchOn && SERVICES.find(x=>x[0]===s.watchOn)[1]) || s.service || "";
+const svcOk = s => svcFilter==="all" || svcLabel(s)===svcFilter;
+const vis = s => whoOk(s) && svcOk(s);
 const posterHTML = (s, cls="") => safeImg(s.image) ? `<div class="poster ${cls}" style="background-image:url('${safeImg(s.image)}')"></div>` : `<div class="poster ${cls}">${esc((s.title||"?").slice(0,14))}</div>`;
 
 function newFeed(){
-  return Store.list().filter(s=>ACTIVE.has(s.status)&&whoOk(s)).map(s=>({s,st:stats(s)})).filter(x=>x.st.unw.length)
+  return Store.list().filter(s=>ACTIVE.has(s.status)&&vis(s)).map(s=>({s,st:stats(s)})).filter(x=>x.st.unw.length)
     .sort((a,b)=>{
       const la=a.st.unw.at(-1).d, lb=b.st.unw.at(-1).d;
       return (b.st.fresh.length?1:0)-(a.st.fresh.length?1:0) || lb.localeCompare(la);
@@ -293,7 +302,7 @@ function newFeed(){
 }
 function upcomingFeed(){
   const out=[];
-  Store.list().filter(s=>s.status!=="dropped"&&whoOk(s)).forEach(s=>stats(s).upcoming.forEach(ep=>out.push({s,ep})));
+  Store.list().filter(s=>s.status!=="dropped"&&vis(s)).forEach(s=>stats(s).upcoming.forEach(ep=>out.push({s,ep})));
   return out.sort((a,b)=>a.ep.d.localeCompare(b.ep.d)).slice(0,60);
 }
 
@@ -306,37 +315,58 @@ function render(){
   const nNew = newFeed().reduce((n,x)=>n+x.st.unw.length,0);
   const nUp = upcomingFeed().length;
   const tabs = [{id:"new",label:"New episodes",n:nNew,hot:true},{id:"soon",label:"Coming up",n:nUp}]
-    .concat(STATUSES.map(st=>({id:st.id,label:st.label,n:all.filter(s=>s.status===st.id&&whoOk(s)).length})));
+    .concat(STATUSES.map(st=>({id:st.id,label:st.label,n:all.filter(s=>s.status===st.id&&vis(s)).length})));
   $("tabs").innerHTML = tabs.map(t=>`<button class="tab ${t.hot&&t.n?"hot":""} ${tab===t.id?"on":""}" data-tab="${t.id}">${t.label}${t.n?`<b>${t.n}</b>`:""}</button>`).join("");
   $("who").innerHTML = [["all","Everyone"],["both","Together"],["a",Store.names.a],["b",Store.names.b]]
     .map(([k,l])=>`<button class="${whoFilter===k?"on":""}" data-who="${k}">${esc(l)}</button>`).join("");
 
+  renderFilters(all);
   const loadingAny = all.some(s=>epLoading.has(s.tvmazeId));
   let html="";
   if(tab==="new"){
     const feed=newFeed();
-    html = feed.length ? feed.map(({s,st})=>{
-      const shown=st.unw.slice(0,4);
-      return `<div class="card group"><h3><span class="t" data-open="${esc(s.id)}">${posterHTML(s)}<span>${esc(s.title)}</span></span>
-        ${st.unw.length>1?`<button data-allnew="${esc(s.id)}">Mark all ${st.unw.length}</button>`:""}</h3>
-        ${shown.map(ep=>epRow(s,ep)).join("")}
-        ${st.unw.length>4?`<div class="more">+ ${st.unw.length-4} more — tap the show to see all</div>`:""}</div>`;
-    }).join("") : (loadingAny ? empty("Checking for new episodes…","") : empty("You're all caught up", all.length ? "No unwatched episodes have aired for the shows you're watching." : "Tap <i>+ Add show</i> to start your list, or import a backup from Settings."));
+    html = feed.length ? feed.map(({s})=>showCard(s)).join("") : (loadingAny ? empty("Checking for new episodes…","") : empty("You're all caught up", all.length ? "No unwatched episodes have aired for the shows you're watching." : "Tap <i>+ Add show</i> to start your list, or import a backup from Settings."));
   } else if(tab==="soon"){
     const feed=upcomingFeed(); let last="";
     html = feed.length ? feed.map(({s,ep})=>{
       const lab=relD(ep.d), head = lab!==last ? `<div class="daylabel">${esc(daysFrom(ep.d)<7?lab+" · "+fmtD(ep.d):fmtD(ep.d))}</div>` : ""; last=lab;
       return `${head}<div class="card"><div class="top">${posterHTML(s)}<div class="main" data-open="${esc(s.id)}"><div class="title">${esc(s.title)}</div>
         <div class="next">${code(ep)}${ep.t?` · <b>${esc(ep.t)}</b>`:""}</div>
-        <div class="meta">${s.service?`<span class="pill svc">${esc(s.service)}</span>`:""}<span class="pill">${esc(whoLabel(s.who))}</span></div></div></div></div>`;
+        <div class="meta">${svcLabel(s)?`<span class="pill svc">${esc(svcLabel(s))}</span>`:""}<span class="pill">${esc(whoLabel(s.who))}</span></div></div></div></div>`;
     }).join("") : empty("Nothing scheduled","No announced air dates for your shows yet.");
+  } else if(tab==="watching"){
+    // Two groups: shows with episodes waiting, then shows you're caught up on (soonest next episode first).
+    const list = all.filter(s=>s.status==="watching"&&vis(s)).map(s=>({s,st:stats(s)}));
+    const prog = list.filter(x=>x.st.unw.length || !x.st.eps.length).sort((a,b)=>b.s.updatedAt-a.s.updatedAt);
+    const caught = list.filter(x=>!x.st.unw.length && x.st.eps.length)
+      .sort((a,b)=>(a.st.upcoming[0]?.d||"9999").localeCompare(b.st.upcoming[0]?.d||"9999") || a.s.title.localeCompare(b.s.title));
+    const groups = [["prog","In progress",prog],["caught","Caught up",caught]].filter(([k,,l])=>l.length && (progFilter==="all"||progFilter===k));
+    html = groups.length ? groups.map(([,label,l])=>`<div class="daylabel">${label} · ${l.length}</div>`+l.map(x=>showCard(x.s)).join("")).join("")
+      : empty(all.length?"Empty":"Nothing here yet", all.length?"No shows match these filters.":"Tap <i>+ Add show</i> to start your list.");
   } else {
-    const list = all.filter(s=>s.status===tab&&whoOk(s)).sort((x,y)=> tab==="next" ? x.createdAt-y.createdAt : y.updatedAt-x.updatedAt);
+    const list = all.filter(s=>s.status===tab&&vis(s)).sort((x,y)=> tab==="next" ? x.createdAt-y.createdAt : y.updatedAt-x.updatedAt);
     html = list.length ? list.map(showCard).join("") : empty(all.length?"Empty":"Nothing here yet", all.length?`No shows in ${STATUSES.find(s=>s.id===tab).label.toLowerCase()}.`:"Tap <i>+ Add show</i> to start your list.");
   }
   $("list").innerHTML = html;
 }
-const empty = (t,m) => `<div class="empty"><b>${t}</b>${m}</div>`;
+function renderFilters(all){
+  const parts=[];
+  if(tab==="watching") parts.push(...[["all","All"],["prog","In progress"],["caught","Caught up"]]
+    .map(([k,l])=>`<button type="button" data-prog="${k}" class="${progFilter===k?"on":""}">${l}</button>`), `<span class="sep"></span>`);
+  const svcs=[...new Set(all.filter(whoOk).map(svcLabel).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  if(svcFilter!=="all" && !svcs.includes(svcFilter)) svcFilter="all";
+  if(svcs.length>1) parts.push(`<button type="button" data-svc="all" class="${svcFilter==="all"?"on":""}">All services</button>`,
+    ...svcs.map(v=>`<button type="button" data-svc="${esc(v)}" class="${svcFilter===v?"on":""}">${esc(v)}</button>`));
+  else if(parts.length) parts.pop();
+  $("filters").innerHTML = parts.join("");
+  $("filters").style.display = parts.length ? "" : "none";
+}
+$("filters").addEventListener("click", e=>{
+  const p=e.target.closest("[data-prog]"), v=e.target.closest("[data-svc]");
+  if(p){ progFilter=p.dataset.prog; render(); }
+  if(v){ svcFilter=v.dataset.svc; ls.set("ourshows.svcFilter", svcFilter); render(); }
+});
+const empty = (t,m) =>`<div class="empty"><b>${t}</b>${m}</div>`;
 function epRow(s, ep){
   const w=isW(s,ep), fresh = ep.d && daysFrom(ep.d)>=-7 && daysFrom(ep.d)<=0;
   const canTick = aired(ep);
@@ -352,12 +382,13 @@ function showCard(s){
   if(!st.eps.length) line = `<div class="next">${loading?'<span class="spin"></span>Loading episodes…':"Tap to load episodes"}</div>`;
   else if(act && st.next) line = `<div class="next">Next: <b>${code(st.next)}${st.next.t?" · "+esc(st.next.t):""}</b></div>`;
   else if(act && st.upcoming[0]) line = `<div class="next">Caught up · next airs <b>${esc(relD(st.upcoming[0].d))}</b></div>`;
-  else if(act) line = `<div class="next">Caught up on everything that's aired</div>`;
+  else if(act) line = `<div class="next">${cacheGet(s.tvmazeId)?.status==="Ended" ? "Caught up · series ended, you've seen it all" : "Caught up · no new episodes announced yet"}</div>`;
   return `<div class="card"><div class="top">${posterHTML(s)}<div class="main" data-open="${esc(s.id)}">
       <div class="title">${esc(s.title)}</div>
       <div class="meta">
         ${act&&st.fresh.length?`<span class="pill new">${st.fresh.length} new</span>`:""}
-        ${s.service?`<span class="pill svc">${esc(s.service)}</span>`:""}
+        ${act&&st.unw.length?`<span class="pill unw">${st.unw.length} unwatched</span>`:""}
+        ${svcLabel(s)?`<span class="pill svc">${esc(svcLabel(s))}</span>`:""}
         <span class="pill">${esc(whoLabel(s.who))}</span>
         ${s.rating?`<span class="pill stars">${"★".repeat(s.rating)}</span>`:""}
       </div>${line}</div>
@@ -382,9 +413,8 @@ function toggle(id,k){
   toast(`${s.title} ${code(ep)} ${val?"watched ✓":"unmarked"}`);
 }
 $("list").addEventListener("click", e=>{
-  const t=e.target.closest("[data-tog]"), all=e.target.closest("[data-allnew]"), open=e.target.closest("[data-open]");
+  const t=e.target.closest("[data-tog]"), open=e.target.closest("[data-open]");
   if(t){ toggle(t.dataset.tog,t.dataset.k); return; }
-  if(all){ const s=Store.get(all.dataset.allnew); if(s){ const u=stats(s).unw; setWatched(s,u,true); toast(`Marked ${u.length} episodes watched`);} return; }
   if(open) openDetail(open.dataset.open);
 });
 
@@ -457,7 +487,9 @@ function renderDetail(){
     : !st.eps.length ? "No episodes listed on TVmaze yet."
     : esc(`${st.watched} of ${st.air.length} aired episodes watched`+(st.upcoming[0]?` · next airs ${relD(st.upcoming[0].d)}`:""));
   $("upToRow").style.display = st.eps.length ? "" : "none";
-  $("refreshBtn").innerHTML = loading ? '<span class="spin"></span>Refreshing…' : "↻ Refresh from TVmaze";
+  $("markAllBtn").textContent = `✓ Mark all ${st.unw.length} unwatched episodes watched`;
+  $("markAllBtn").style.display = st.unw.length>1 ? "block" : "none";
+  $("refreshBtn").innerHTML = loading ?'<span class="spin"></span>Refreshing…' : "↻ Refresh from TVmaze";
 
   const by={}; st.eps.forEach(ep=>(by[ep.s] ||= []).push(ep));
   const nums=Object.keys(by).map(Number).sort((a,b)=>a-b);
@@ -471,6 +503,7 @@ function renderDetail(){
 
   seg($("fStatus"), STATUSES.map(x=>[x.id,x.label]), s.status);
   seg($("fWho"), [["both","Together"],["a",Store.names.a],["b",Store.names.b]], s.who);
+  seg($("fWatch"), [["", s.service ? `${s.service} (network)` : "Network"], ...SERVICES], s.watchOn);
   $("fRate").innerHTML=[1,2,3,4,5].map(n=>`<button type="button" data-r="${n}" class="${s.rating>=n?"on":""}" aria-label="${n} stars">★</button>`).join("");
 }
 $("seasons").addEventListener("toggle", e=>{ const d=e.target; if(!d.dataset||!d.dataset.season) return; const n=+d.dataset.season; d.open?openSeasons.add(n):openSeasons.delete(n); }, true);
@@ -483,6 +516,13 @@ $("seasons").addEventListener("click", e=>{
 });
 $("fStatus").addEventListener("click", e=>{ const b=e.target.closest("[data-v]"); if(!b) return; Store.write(openId,{status:b.dataset.v}); });
 $("fWho").addEventListener("click", e=>{ const b=e.target.closest("[data-v]"); if(!b) return; Store.write(openId,{who:b.dataset.v}); });
+$("fWatch").addEventListener("click", e=>{ const b=e.target.closest("[data-v]"); if(!b) return; Store.write(openId,{watchOn:b.dataset.v}); });
+$("markAllBtn").addEventListener("click", ()=>{
+  const s=Store.get(openId); if(!s) return;
+  const u=stats(s).unw; if(!u.length) return;
+  if(!confirm(`Mark all ${u.length} unwatched episodes of ${s.title} as watched?`)) return;
+  setWatched(s,u,true); toast(`Marked ${u.length} episodes watched`);
+});
 $("fRate").addEventListener("click", e=>{ const b=e.target.closest("[data-r]"); if(!b) return; const s=Store.get(openId); const n=+b.dataset.r; Store.write(openId,{rating:(s.rating===n?0:n)}); });
 let notesT; $("fNotes").addEventListener("input", ()=>{ clearTimeout(notesT); const id=openId, v=$("fNotes").value; notesT=setTimeout(()=>{ if(Store.get(id) && (Store.get(id).notes||"")!==v) Store.write(id,{notes:v.trim()}); },800); });
 $("refreshBtn").addEventListener("click", ()=>{ const s=Store.get(openId); if(s) loadEpisodes(s.tvmazeId,true); });

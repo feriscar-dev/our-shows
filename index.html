@@ -45,6 +45,12 @@
   .who{display:flex;gap:6px;margin-bottom:14px}
   .who button{flex:1;background:transparent;border:1px solid var(--line);border-radius:10px;padding:7px 4px;font-size:13px;color:var(--muted)}
   .who button.on{border-color:var(--accent);color:var(--accent)}
+  .filters{display:flex;gap:6px;overflow-x:auto;margin:-4px -16px 14px;padding:0 16px;scrollbar-width:none}
+  .filters::-webkit-scrollbar{display:none}
+  .filters button{flex:none;background:transparent;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--muted);white-space:nowrap}
+  .filters button.on{border-color:var(--accent);color:var(--accent)}
+  .filters .sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
+  .pill.unw{color:var(--text)}
   .list{display:flex;flex-direction:column;gap:10px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px}
   .card .top{display:flex;gap:12px;align-items:center}
@@ -146,6 +152,7 @@
   <div class="sync" id="sync"></div>
   <div class="tabs" id="tabs"></div>
   <div class="who" id="who"></div>
+  <div class="filters" id="filters"></div>
   <div class="list" id="list"></div>
   <div class="credit">Show data from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a></div>
 </div>
@@ -185,6 +192,7 @@
     <button type="button" class="btn small" id="upToBtn">Set</button>
   </div>
   <div id="seasons"></div>
+  <button type="button" class="link" id="markAllBtn" style="display:block"></button>
   <button type="button" class="link" id="refreshBtn">↻ Refresh from TVmaze</button>
 
   <h4>Details</h4>
@@ -192,6 +200,8 @@
   <div class="seg" id="fStatus"></div>
   <label>Who's watching</label>
   <div class="seg" id="fWho"></div>
+  <label>Where we watch it</label>
+  <div class="seg" id="fWatch"></div>
   <label>Rating</label>
   <div class="rate" id="fRate"></div>
   <label for="fNotes">Notes</label>
