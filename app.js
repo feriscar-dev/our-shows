@@ -546,6 +546,11 @@ $("list").addEventListener("click", e=>{
 function show(el){ $("scrim").classList.add("open"); el.classList.add("open"); }
 function hideAll(){ $("scrim").classList.remove("open"); document.querySelectorAll(".sheet").forEach(s=>s.classList.remove("open")); openId=null; }
 $("scrim").addEventListener("click", hideAll);
+// ✕ / Done buttons on every sheet. On a show's page this goes through Done so unsaved notes are kept.
+document.addEventListener("click", e=>{
+  if(!e.target.closest("[data-close]")) return;
+  if(openId && $("showSheet").classList.contains("open")) $("doneBtn").click(); else hideAll();
+});
 document.addEventListener("keydown", e=>{ if(e.key==="Escape") hideAll(); });
 
 /* ---- add ---- */
