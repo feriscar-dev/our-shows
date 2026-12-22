@@ -13,8 +13,23 @@ const STATUSES = [
 const STATUS_IDS = new Set(STATUSES.map(s=>s.id));
 const ACTIVE = new Set(["watching","paused","next"]);
 // Streaming services you can pick as "where we watch it" (overrides the TVmaze network).
-const SERVICES = [["max","Max"],["hulu","Hulu"],["netflix","Netflix"],["disney","Disney+"],["prime","Prime Video"],["peacock","Peacock"],["appletv","Apple TV+"]];
+const SERVICES = [["netflix","Netflix"],["prime","Prime Video"],["max","Max"],["hulu","Hulu"],["disney","Disney+"],["peacock","Peacock"],
+  ["paramount","Paramount+"],["appletv","Apple TV+"],["amcplus","AMC+"],["starz","Starz"],["mgmplus","MGM+"],["britbox","BritBox"],["acorn","Acorn TV"],["crunchyroll","Crunchyroll"]];
 const SERVICE_IDS = new Set(SERVICES.map(x=>x[0]));
+const svcName = id => (SERVICES.find(x=>x[0]===id)||[,""])[1];
+// Where a TV network's shows usually stream in the US. A starting guess — override per show on its page.
+const NETWORK_MAP = {};
+for(const [id, nets] of Object.entries({
+  netflix:["netflix"], prime:["prime video","amazon","amazon prime video","amazon freevee","freevee"],
+  max:["hbo","hbo max","max","cinemax","tlc","discovery","discovery channel","hgtv","food network","cnn","tbs","tnt","trutv","adult swim","cartoon network","animal planet","investigation discovery","id"],
+  hulu:["hulu","fx","fxx","fx on hulu","abc","fox","freeform"],
+  disney:["disney+","disney channel","disney xd","disney junior","national geographic"],
+  peacock:["peacock","nbc","usa network","bravo","syfy","e!","oxygen"],
+  paramount:["paramount+","paramount+ with showtime","cbs","cbs all access","showtime","comedy central","mtv","nickelodeon","bet","bet+","paramount network","vh1","cmt","tv land","smithsonian channel"],
+  appletv:["apple tv+","apple tv"], amcplus:["amc","amc+","ifc","sundancetv","sundance tv","bbc america","shudder"],
+  starz:["starz"], mgmplus:["mgm+","epix"], britbox:["britbox","bbc one","bbc two","bbc three","itv","itv1","itvx"],
+  acorn:["acorn tv"], crunchyroll:["crunchyroll"]
+})) for(const n of nets) NETWORK_MAP[n]=id;
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const TVM = "https://api.tvmaze.com";
 const $ = id => document.getElementById(id);
@@ -64,7 +79,16 @@ function cleanShow(raw){
 const cleanNames = n => ({ a: str(n&&n.a,30) || "Person 1", b: str(n&&n.b,30) || "Person 2" });
 
 /* ================= dates ================= */
-function todayStr(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function addMonths(ds, n){
+  const d=parseD(ds), t=new Date(d.getFullYear(), d.getMonth()+n, 1);
+  t.setDate(Math.min(d.getDate(), new Date(t.getFullYear(), t.getMonth()+1, 0).getDate()));
+  return todayStr(t);
+}
+// Next monthly renewal on or after today for a subscription that started on `since`.
+function nextRenewal(since){ const t=todayStr(); let n=1, r=addMonths(since,1); while(r<t && n<1200){ n++; r=addMonths(since,n); } return r; }
+const monthAfter = ds => { const d=parseD(ds); return new Date(d.getFullYear(), d.getMonth()+1, 1).toLocaleDateString(undefined,{month:"long"}); };
+const hrs = min => min<=0 ? "0h" : min<60 ? `${Math.max(1,Math.round(min))}m` : `~${Math.round(min/60)}h`;
+function todayStr(d=new Date()){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function parseD(s){ const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); }
 function daysFrom(s){ return Math.round((parseD(s)-parseD(todayStr()))/86400000); }
 function fmtD(s){ return parseD(s).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"}); }
@@ -105,8 +129,9 @@ function cacheGet(tid){
 function cacheShowData(tid, data){
   const eps = ((data._embedded&&data._embedded.episodes)||[])
     .filter(x=>Number.isInteger(x.season) && Number.isInteger(x.number) && x.season>=1 && x.number>=1)
-    .map(x=>({s:x.season,e:x.number,t:str(x.name,200),d:safeDate(x.airdate)}));
-  const c = {at:Date.now(), eps, status:str(data.status,20), summary:stripTags(data.summary).slice(0,600)};
+    .map(x=>({s:x.season,e:x.number,t:str(x.name,200),d:safeDate(x.airdate),r:int(x.runtime,1,600)}));
+  const c = {at:Date.now(), eps, status:str(data.status,20), summary:stripTags(data.summary).slice(0,600),
+    rt:int(data.averageRuntime,1,600)||int(data.runtime,1,600)};
   epCache[tid]=c; ls.set("ep:"+tid, c);
   return c;
 }
@@ -189,12 +214,48 @@ function backupAgeText(){
 }
 function setStatusLine(){
   const el=$("sync"), b=backupAgeText();
-  el.innerHTML = `Saved on this phone only · ${esc(b.txt)} · <button id="backupLink">${b.warn?"Back up now":"Backup"}</button>`;
-  el.classList.toggle("warn", b.warn);
+  const soon = Services.subscribed().map(id=>({id, r:nextRenewal(Services.get(id).since)})).filter(x=>daysFrom(x.r)<=5)
+    .map(x=>`${svcName(x.id)} renews ${relD(x.r)}`);
+  el.innerHTML = `Saved on this phone only · ${esc(b.txt)} · <button id="backupLink">${b.warn?"Back up now":"Backup"}</button>`
+    + (soon.length ? `<br><button id="renewLink">⚠ ${esc(soon.join(" · "))}</button>` : "");
+  el.classList.toggle("warn", b.warn || soon.length>0);
   $("backupLink").onclick = openSettings;
+  if($("renewLink")) $("renewLink").onclick = ()=>{ tab="planner"; render(); };
 }
+
+/* ================= my streaming services (this device only) ================= */
+// mode: rotate (subscribe some months) · sub (rotating, subscribed now, since a date) · always (keep year-round) · none (don't use)
+const SVC_MODES = [["rotate","Rotate"],["sub","Subscribed now"],["always","Always on"],["none","Don't use"]];
+const Services = (() => {
+  const K="ourshows.services";
+  let conf = clean(ls.get(K, {}));
+  function clean(raw){
+    const out={};
+    if(raw && typeof raw==="object") for(const [id,v] of Object.entries(raw)){
+      if(!SERVICE_IDS.has(id) || !v || !SVC_MODES.some(m=>m[0]===v.mode)) continue;
+      out[id] = {mode:v.mode, since: v.mode==="sub" ? (safeDate(v.since)||todayStr()) : ""};
+    }
+    return out;
+  }
+  return {
+    get(id){ return conf[id] || {mode:"rotate", since:""}; },
+    set(id, v){ conf = clean({...conf, [id]:v}); ls.set(K, conf); render(); },
+    all(){ return {...conf}; },
+    replace(raw){ conf = clean(raw); ls.set(K, conf); render(); },
+    subscribed(){ return Object.keys(conf).filter(id=>conf[id].mode==="sub"); }
+  };
+})();
+function renderSvcSettings(){
+  $("svcList").innerHTML = SERVICES.map(([id,name])=>{
+    const c=Services.get(id);
+    return `<div class="svcrow"><span class="n">${esc(name)}</span>
+      <select data-mode="${id}" aria-label="${esc(name)}">${SVC_MODES.map(([m,l])=>`<option value="${m}" ${c.mode===m?"selected":""}>${l}</option>`).join("")}</select>
+      ${c.mode==="sub"?`<label class="since">since <input type="date" data-since="${id}" value="${c.since}" max="${todayStr()}"></label>`:""}</div>`;
+  }).join("");
+}
+
 async function exportBackup(){
-  const data = {app:"our-shows", version:1, exportedAt:new Date().toISOString(), names:Store.names, shows:Store.list()};
+  const data = {app:"our-shows", version:1, exportedAt:new Date().toISOString(), names:Store.names, services:Services.all(), shows:Store.list()};
   const name = `our-shows-backup-${todayStr()}.json`;
   const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
   const file = new File([blob], name, {type:"application/json"});
@@ -226,6 +287,7 @@ function importBackup(data){
   if(!confirm(`Import ${list.length} show${list.length===1?"":"s"} from this backup? Shows already on this phone get the backup's details, and watched episodes from both are kept.`)) return;
   const {added, updated} = Store.mergeMany(list);
   if(data.names) Store.setNames(data.names);
+  if(data.services) Services.replace(data.services);
   importMsg(`Restored backup: ${added} added, ${updated} updated.`);
   refreshActive();
 }
@@ -288,7 +350,9 @@ const openSeasons = new Set();
 const whoLabel = w => w==="a"?Store.names.a : w==="b"?Store.names.b : "Together";
 const whoOk = s => whoFilter==="all" || (s.who||"both")===whoFilter;
 // The service shown on a show: your override if you set one, otherwise TVmaze's network.
-const svcLabel = s => (s.watchOn && SERVICES.find(x=>x[0]===s.watchOn)[1]) || s.service || "";
+const autoSvc = s => NETWORK_MAP[(s.service||"").toLowerCase()] || "";
+const effSvc = s => s.watchOn || autoSvc(s);              // service id, or "" if the network isn't a known platform
+const svcLabel = s => svcName(effSvc(s)) || s.service || "";
 const svcOk = s => svcFilter==="all" || svcLabel(s)===svcFilter;
 const vis = s => whoOk(s) && svcOk(s);
 const posterHTML = (s, cls="") => safeImg(s.image) ? `<div class="poster ${cls}" style="background-image:url('${safeImg(s.image)}')"></div>` : `<div class="poster ${cls}">${esc((s.title||"?").slice(0,14))}</div>`;
@@ -314,7 +378,7 @@ function render(){
   setStatusLine();
   const nNew = newFeed().reduce((n,x)=>n+x.st.unw.length,0);
   const nUp = upcomingFeed().length;
-  const tabs = [{id:"new",label:"New episodes",n:nNew,hot:true},{id:"soon",label:"Coming up",n:nUp}]
+  const tabs = [{id:"new",label:"New episodes",n:nNew,hot:true},{id:"soon",label:"Coming up",n:nUp},{id:"planner",label:"Planner"}]
     .concat(STATUSES.map(st=>({id:st.id,label:st.label,n:all.filter(s=>s.status===st.id&&vis(s)).length})));
   $("tabs").innerHTML = tabs.map(t=>`<button class="tab ${t.hot&&t.n?"hot":""} ${tab===t.id?"on":""}" data-tab="${t.id}">${t.label}${t.n?`<b>${t.n}</b>`:""}</button>`).join("");
   $("who").innerHTML = [["all","Everyone"],["both","Together"],["a",Store.names.a],["b",Store.names.b]]
@@ -326,6 +390,8 @@ function render(){
   if(tab==="new"){
     const feed=newFeed();
     html = feed.length ? feed.map(({s})=>showCard(s)).join("") : (loadingAny ? empty("Checking for new episodes…","") : empty("You're all caught up", all.length ? "No unwatched episodes have aired for the shows you're watching." : "Tap <i>+ Add show</i> to start your list, or import a backup from Settings."));
+  } else if(tab==="planner"){
+    html = plannerHTML();
   } else if(tab==="soon"){
     const feed=upcomingFeed(); let last="";
     html = feed.length ? feed.map(({s,ep})=>{
@@ -349,8 +415,65 @@ function render(){
   }
   $("list").innerHTML = html;
 }
+/* ================= rotation planner ================= */
+// Groups every Watching / Up next / On hold show by where you watch it, totals what's ready to watch,
+// and suggests which rotating service to subscribe to next (and when to cancel the current one).
+function plannerHTML(){
+  const groups = new Map();
+  for(const s of Store.list().filter(s=>ACTIVE.has(s.status)&&whoOk(s))){
+    const st=stats(s), c=cacheGet(s.tvmazeId), rt=(c&&c.rt)||40;
+    const min = st.unw.reduce((m,ep)=>m+(ep.r||rt),0);
+    let finale="";
+    if(st.upcoming.length){
+      const season=st.upcoming[0].s;
+      finale = st.eps.filter(ep=>ep.s===season && ep.d).map(ep=>ep.d).sort().at(-1) || "";
+    }
+    if(!st.unw.length && !st.upcoming.length) continue;
+    const k = effSvc(s) || "net:"+(s.service||"Unknown network");
+    if(!groups.has(k)) groups.set(k, {k, id:effSvc(s), shows:[], min:0, eps:0});
+    const g=groups.get(k); g.shows.push({s, n:st.unw.length, min, up:st.upcoming.length, finale, season:st.upcoming[0]?.s}); g.min+=min; g.eps+=st.unw.length;
+  }
+  for(const id of Services.subscribed()) if(!groups.has(id)) groups.set(id, {k:id, id, shows:[], min:0, eps:0});
+  const all=[...groups.values()];
+  if(!all.length) return empty("Nothing to plan yet","Add shows (or mark them Watching / Up next / On hold) and they'll be grouped here by streaming service.");
+  const mode = g => g.id ? Services.get(g.id).mode : "other";
+  const subs = all.filter(g=>mode(g)==="sub");
+  const cands = all.filter(g=>mode(g)==="rotate").sort((a,b)=>b.min-a.min);
+  const always = all.filter(g=>mode(g)==="always").sort((a,b)=>b.min-a.min);
+  const other = all.filter(g=>mode(g)==="none"||mode(g)==="other").sort((a,b)=>b.shows.length-a.shows.length);
+  // Seasons still airing within ~10 weeks are worth waiting for; later than that, don't hold the month hostage.
+  const soonFinales = g => g.shows.filter(x=>x.finale && daysFrom(x.finale)>=0 && daysFrom(x.finale)<=70).sort((a,b)=>b.finale.localeCompare(a.finale));
+  const showRows = g => g.shows.sort((a,b)=>b.min-a.min).map(x=>`<div class="prow" data-open="${esc(x.s.id)}"><span>${esc(x.s.title)}</span><span>${
+    [x.n?`${x.n} ep${x.n===1?"":"s"} · ${hrs(x.min)}`:"", x.finale&&x.up?`S${x.season} airing until ${esc(fmtD(x.finale))}`:x.up?`${x.up} upcoming`:""].filter(Boolean).join(" · ")}</span></div>`).join("");
+  const name = g => g.id ? esc(svcName(g.id)) : esc(g.k.slice(4));
+  let out = `<div class="hint" style="margin:-4px 2px 4px">Counts Watching, Up next and On hold shows. Set which services you rotate in <button class="link" id="svcSetLink" style="padding:0">Settings</button>.</div>`;
+
+  for(const g of subs){
+    const r=nextRenewal(Services.get(g.id).since), d=daysFrom(r), fin=soonFinales(g)[0];
+    const advice = fin && fin.finale>r ? `${hrs(g.min)} ready now; ${esc(fin.s.title)} keeps airing until ${esc(fmtD(fin.finale))}. Keep another month, or cancel and come back after.`
+      : fin ? `${esc(fin.s.title)} finishes ${esc(fmtD(fin.finale))} — watch it${g.eps?` and the ${hrs(g.min)} ready now`:""}, then cancel before ${fmtD(r)}.`
+      : g.min > 30*60 ? `${hrs(g.min)} left — likely more than a month of watching. Keep it another month, or cancel before ${fmtD(r)} and come back later.`
+      : g.eps ? `${hrs(g.min)} left — finish before ${fmtD(r)}, then cancel.`
+      : `Nothing left to watch — cancel before ${fmtD(r)}.`;
+    out += `<div class="card plan ${d<=5?"warn":""}"><div class="ph"><span>${name(g)}</span><span class="pill ok">Subscribed · renews ${esc(relD(r))}</span></div>
+      <div class="next"><b>${advice}</b></div>${showRows(g)}</div>`;
+  }
+  cands.forEach((g,i)=>{
+    const fin=soonFinales(g)[0];
+    const when = fin ? `Best month: <b>${monthAfter(fin.finale)}</b>, after ${esc(fin.s.title)} finishes ${esc(fmtD(fin.finale))}` : g.eps ? `<b>Ready now</b>` : "Nothing aired yet";
+    out += `<div class="card plan ${i===0&&g.eps?"top":""}"><div class="ph"><span>${name(g)}</span>${i===0&&g.eps?`<span class="pill new">Subscribe next</span>`:""}</div>
+      <div class="next">${g.eps} episode${g.eps===1?"":"s"} · ${hrs(g.min)} · ${g.shows.length} show${g.shows.length===1?"":"s"}</div>
+      <div class="next">${when}</div>${showRows(g)}</div>`;
+  });
+  if(always.length) out += `<div class="daylabel">Always on</div><div class="card plan">${always.map(g=>`<div class="prow"><span>${name(g)}</span><span>${g.eps} eps · ${hrs(g.min)}</span></div>`).join("")}</div>`;
+  if(other.length) out += `<div class="daylabel">Not on your services</div><div class="card plan"><div class="hint">Set “Where we watch it” on a show's page if it streams somewhere you have.</div>${
+    other.map(g=>`<div class="prow"><span>${name(g)}</span><span>${g.shows.map(x=>esc(x.s.title)).join(", ")}</span></div>`).join("")}</div>`;
+  return out;
+}
+
 function renderFilters(all){
   const parts=[];
+  if(tab==="planner"){ $("filters").style.display="none"; return; }
   if(tab==="watching") parts.push(...[["all","All"],["prog","In progress"],["caught","Caught up"]]
     .map(([k,l])=>`<button type="button" data-prog="${k}" class="${progFilter===k?"on":""}">${l}</button>`), `<span class="sep"></span>`);
   const svcs=[...new Set(all.filter(whoOk).map(svcLabel).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
@@ -414,6 +537,7 @@ function toggle(id,k){
 }
 $("list").addEventListener("click", e=>{
   const t=e.target.closest("[data-tog]"), open=e.target.closest("[data-open]");
+  if(e.target.closest("#svcSetLink")){ openSettings(); return; }
   if(t){ toggle(t.dataset.tog,t.dataset.k); return; }
   if(open) openDetail(open.dataset.open);
 });
@@ -503,7 +627,8 @@ function renderDetail(){
 
   seg($("fStatus"), STATUSES.map(x=>[x.id,x.label]), s.status);
   seg($("fWho"), [["both","Together"],["a",Store.names.a],["b",Store.names.b]], s.who);
-  seg($("fWatch"), [["", s.service ? `${s.service} (network)` : "Network"], ...SERVICES], s.watchOn);
+  const auto = autoSvc(s), autoTxt = auto ? `Auto: ${svcName(auto)}${s.service?` (from ${s.service})`:""}` : `Auto: ${s.service||"unknown"} (not a streaming service)`;
+  $("fWatch").innerHTML = [["",autoTxt], ...SERVICES].map(([v,l])=>`<option value="${v}" ${s.watchOn===v?"selected":""}>${esc(l)}</option>`).join("");
   $("fRate").innerHTML=[1,2,3,4,5].map(n=>`<button type="button" data-r="${n}" class="${s.rating>=n?"on":""}" aria-label="${n} stars">★</button>`).join("");
 }
 $("seasons").addEventListener("toggle", e=>{ const d=e.target; if(!d.dataset||!d.dataset.season) return; const n=+d.dataset.season; d.open?openSeasons.add(n):openSeasons.delete(n); }, true);
@@ -516,7 +641,7 @@ $("seasons").addEventListener("click", e=>{
 });
 $("fStatus").addEventListener("click", e=>{ const b=e.target.closest("[data-v]"); if(!b) return; Store.write(openId,{status:b.dataset.v}); });
 $("fWho").addEventListener("click", e=>{ const b=e.target.closest("[data-v]"); if(!b) return; Store.write(openId,{who:b.dataset.v}); });
-$("fWatch").addEventListener("click", e=>{ const b=e.target.closest("[data-v]"); if(!b) return; Store.write(openId,{watchOn:b.dataset.v}); });
+$("fWatch").addEventListener("change", e=>Store.write(openId,{watchOn:e.target.value}));
 $("markAllBtn").addEventListener("click", ()=>{
   const s=Store.get(openId); if(!s) return;
   const u=stats(s).unw; if(!u.length) return;
@@ -544,7 +669,13 @@ $("confirmNo").addEventListener("click", ()=>$("confirm").classList.remove("show
 $("confirmYes").addEventListener("click", ()=>{ const s=Store.get(openId); if(s){ Store.remove(s.id); toast(`Removed ${s.title}`);} hideAll(); });
 
 /* ---- settings ---- */
-function openSettings(){ $("nameA").value=Store.names.a; $("nameB").value=Store.names.b; if(!importing) importMsg(""); paintBackupAge(); show($("setSheet")); }
+function openSettings(){ $("nameA").value=Store.names.a; $("nameB").value=Store.names.b; if(!importing) importMsg(""); paintBackupAge(); renderSvcSettings(); show($("setSheet")); }
+$("svcList").addEventListener("change", e=>{
+  const m=e.target.closest("[data-mode]"), d=e.target.closest("[data-since]");
+  if(m) Services.set(m.dataset.mode, {mode:m.value, since: m.value==="sub" ? todayStr() : ""});
+  if(d && safeDate(d.value)) Services.set(d.dataset.since, {mode:"sub", since:d.value});
+  renderSvcSettings();
+});
 $("settingsBtn").addEventListener("click", openSettings);
 $("saveNames").addEventListener("click", ()=>{
   Store.setNames({a:$("nameA").value.trim(), b:$("nameB").value.trim()});
