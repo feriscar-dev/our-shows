@@ -214,8 +214,8 @@ function backupAgeText(){
 }
 function setStatusLine(){
   const el=$("sync"), b=backupAgeText();
-  const soon = Services.subscribed().map(id=>({id, r:nextRenewal(Services.get(id).since)})).filter(x=>daysFrom(x.r)<=5)
-    .map(x=>`${svcName(x.id)} renews ${relD(x.r)}`);
+  const soon = Services.active().filter(x=>daysFrom(x.date)<=5)
+    .map(x=>`${svcName(x.id)} ${x.mode==="sub"?"renews":"ends"} ${relD(x.date)}`);
   el.innerHTML = `Saved on this phone only · ${esc(b.txt)} · <button id="backupLink">${b.warn?"Back up now":"Backup"}</button>`
     + (soon.length ? `<br><button id="renewLink">⚠ ${esc(soon.join(" · "))}</button>` : "");
   el.classList.toggle("warn", b.warn || soon.length>0);
@@ -225,32 +225,47 @@ function setStatusLine(){
 
 /* ================= my streaming services (this device only) ================= */
 // mode: rotate (subscribe some months) · sub (rotating, subscribed now, since a date) · always (keep year-round) · none (don't use)
-const SVC_MODES = [["rotate","Rotate"],["sub","Subscribed now"],["always","Always on"],["none","Don't use"]];
+// mode: rotate (subscribe some months) · sub (have it now; renews monthly from `since`) ·
+//       cancelled (have it until `until`, won't renew) · always (kept year-round) · none (don't use)
+const SVC_MODES = [["rotate","Rotate"],["sub","Subscribed now"],["cancelled","Cancelled · ends on…"],["always","Always on"],["none","Don't use"]];
 const Services = (() => {
   const K="ourshows.services";
   let conf = clean(ls.get(K, {}));
   function clean(raw){
-    const out={};
+    const out={}, t=todayStr();
     if(raw && typeof raw==="object") for(const [id,v] of Object.entries(raw)){
       if(!SERVICE_IDS.has(id) || !v || !SVC_MODES.some(m=>m[0]===v.mode)) continue;
-      out[id] = {mode:v.mode, since: v.mode==="sub" ? (safeDate(v.since)||todayStr()) : ""};
+      const c = {mode:v.mode, since:"", until:""};
+      if(v.mode==="sub") c.since = safeDate(v.since) || t;
+      if(v.mode==="cancelled"){
+        c.until = safeDate(v.until) || addMonths(t,1);
+        if(c.until < t){ c.mode="rotate"; c.until=""; }   // access has ended: back to the rotation pool
+      }
+      out[id]=c;
     }
     return out;
   }
+  const save = () => ls.set(K, conf);
   return {
-    get(id){ return conf[id] || {mode:"rotate", since:""}; },
-    set(id, v){ conf = clean({...conf, [id]:v}); ls.set(K, conf); render(); },
+    get(id){ const c=conf[id]; return c && !(c.mode==="cancelled" && c.until<todayStr()) ? c : {mode:"rotate", since:"", until:""}; },
+    set(id, v){ conf = clean({...conf, [id]:v}); save(); render(); },
     all(){ return {...conf}; },
-    replace(raw){ conf = clean(raw); ls.set(K, conf); render(); },
-    subscribed(){ return Object.keys(conf).filter(id=>conf[id].mode==="sub"); }
+    replace(raw){ conf = clean(raw); save(); render(); },
+    // Services you can watch right now (subscribed or cancelled-but-not-yet-ended), with the date that matters.
+    active(){ return Object.keys(conf).map(id=>({id, c:this.get(id)})).filter(x=>x.c.mode==="sub"||x.c.mode==="cancelled")
+      .map(x=>({id:x.id, mode:x.c.mode, date: x.c.mode==="sub" ? nextRenewal(x.c.since) : x.c.until})); }
   };
 })();
 function renderSvcSettings(){
+  const t=todayStr();
   $("svcList").innerHTML = SERVICES.map(([id,name])=>{
     const c=Services.get(id);
+    const extra = c.mode==="sub"
+      ? `<label class="since">since <input type="date" data-since="${id}" value="${c.since}" max="${t}"> · renews <b>${esc(fmtD(nextRenewal(c.since)))}</b></label>`
+      : c.mode==="cancelled"
+      ? `<label class="since">access ends <input type="date" data-until="${id}" value="${c.until}" min="${t}"> · ${daysFrom(c.until)===0?"today":daysFrom(c.until)+" days left"}</label>` : "";
     return `<div class="svcrow"><span class="n">${esc(name)}</span>
-      <select data-mode="${id}" aria-label="${esc(name)}">${SVC_MODES.map(([m,l])=>`<option value="${m}" ${c.mode===m?"selected":""}>${l}</option>`).join("")}</select>
-      ${c.mode==="sub"?`<label class="since">since <input type="date" data-since="${id}" value="${c.since}" max="${todayStr()}"></label>`:""}</div>`;
+      <select data-mode="${id}" aria-label="${esc(name)}">${SVC_MODES.map(([m,l])=>`<option value="${m}" ${c.mode===m?"selected":""}>${l}</option>`).join("")}</select>${extra}</div>`;
   }).join("");
 }
 
@@ -433,11 +448,11 @@ function plannerHTML(){
     if(!groups.has(k)) groups.set(k, {k, id:effSvc(s), shows:[], min:0, eps:0});
     const g=groups.get(k); g.shows.push({s, n:st.unw.length, min, up:st.upcoming.length, finale, season:st.upcoming[0]?.s}); g.min+=min; g.eps+=st.unw.length;
   }
-  for(const id of Services.subscribed()) if(!groups.has(id)) groups.set(id, {k:id, id, shows:[], min:0, eps:0});
+  for(const {id} of Services.active()) if(!groups.has(id)) groups.set(id, {k:id, id, shows:[], min:0, eps:0});
   const all=[...groups.values()];
   if(!all.length) return empty("Nothing to plan yet","Add shows (or mark them Watching / Up next / On hold) and they'll be grouped here by streaming service.");
   const mode = g => g.id ? Services.get(g.id).mode : "other";
-  const subs = all.filter(g=>mode(g)==="sub");
+  const subs = all.filter(g=>mode(g)==="sub"||mode(g)==="cancelled");
   const cands = all.filter(g=>mode(g)==="rotate").sort((a,b)=>b.min-a.min);
   const always = all.filter(g=>mode(g)==="always").sort((a,b)=>b.min-a.min);
   const other = all.filter(g=>mode(g)==="none"||mode(g)==="other").sort((a,b)=>b.shows.length-a.shows.length);
@@ -449,13 +464,23 @@ function plannerHTML(){
   let out = `<div class="hint" style="margin:-4px 2px 4px">Counts Watching, Up next and On hold shows. Set which services you rotate in <button class="link" id="svcSetLink" style="padding:0">Settings</button>.</div>`;
 
   for(const g of subs){
-    const r=nextRenewal(Services.get(g.id).since), d=daysFrom(r), fin=soonFinales(g)[0];
-    const advice = fin && fin.finale>r ? `${hrs(g.min)} ready now; ${esc(fin.s.title)} keeps airing until ${esc(fmtD(fin.finale))}. Keep another month, or cancel and come back after.`
-      : fin ? `${esc(fin.s.title)} finishes ${esc(fmtD(fin.finale))} — watch it${g.eps?` and the ${hrs(g.min)} ready now`:""}, then cancel before ${fmtD(r)}.`
-      : g.min > 30*60 ? `${hrs(g.min)} left — likely more than a month of watching. Keep it another month, or cancel before ${fmtD(r)} and come back later.`
-      : g.eps ? `${hrs(g.min)} left — finish before ${fmtD(r)}, then cancel.`
-      : `Nothing left to watch — cancel before ${fmtD(r)}.`;
-    out += `<div class="card plan ${d<=5?"warn":""}"><div class="ph"><span>${name(g)}</span><span class="pill ok">Subscribed · renews ${esc(relD(r))}</span></div>
+    const a=Services.active().find(x=>x.id===g.id), r=a.date, d=daysFrom(r), fin=soonFinales(g)[0];
+    let advice, pill;
+    if(a.mode==="sub"){
+      pill = `Subscribed · renews ${esc(relD(r))}`;
+      advice = fin && fin.finale>r ? `${hrs(g.min)} ready now; ${esc(fin.s.title)} keeps airing until ${esc(fmtD(fin.finale))}. Keep another month, or cancel and come back after.`
+        : fin ? `${esc(fin.s.title)} finishes ${esc(fmtD(fin.finale))} — watch it${g.eps?` and the ${hrs(g.min)} ready now`:""}, then cancel before ${fmtD(r)}.`
+        : g.min > 30*60 ? `${hrs(g.min)} left — likely more than a month of watching. Keep it another month, or cancel before ${fmtD(r)} and come back later.`
+        : g.eps ? `${hrs(g.min)} left — finish before ${fmtD(r)}, then cancel.`
+        : `Nothing left to watch — cancel before ${fmtD(r)}.`;
+    } else {
+      pill = `Cancelled · ends ${esc(relD(r))}`;
+      advice = fin && fin.finale>r ? `${hrs(g.min)} ready now. ${esc(fin.s.title)} keeps airing until ${esc(fmtD(fin.finale))}, after your access ends — catch the rest next time.`
+        : g.min > 30*60 ? `${hrs(g.min)} left — more than you'll likely finish by ${fmtD(r)}. Watch your favorites first; the rest waits for next time.`
+        : g.eps ? `${hrs(g.min)} left — finish before access ends ${fmtD(r)}.`
+        : `Nothing left to watch — it ends on its own ${fmtD(r)}.`;
+    }
+    out += `<div class="card plan ${d<=5?"warn":""}"><div class="ph"><span>${name(g)}</span><span class="pill ok">${pill}</span></div>
       <div class="next"><b>${advice}</b></div>${showRows(g)}</div>`;
   }
   cands.forEach((g,i)=>{
@@ -676,9 +701,15 @@ $("confirmYes").addEventListener("click", ()=>{ const s=Store.get(openId); if(s)
 /* ---- settings ---- */
 function openSettings(){ $("nameA").value=Store.names.a; $("nameB").value=Store.names.b; if(!importing) importMsg(""); paintBackupAge(); renderSvcSettings(); show($("setSheet")); }
 $("svcList").addEventListener("change", e=>{
-  const m=e.target.closest("[data-mode]"), d=e.target.closest("[data-since]");
-  if(m) Services.set(m.dataset.mode, {mode:m.value, since: m.value==="sub" ? todayStr() : ""});
+  const m=e.target.closest("[data-mode]"), d=e.target.closest("[data-since]"), u=e.target.closest("[data-until]");
+  if(m){
+    const prev=Services.get(m.dataset.mode);
+    // Switching a current subscription to Cancelled: access usually runs to the next renewal date.
+    const until = m.value==="cancelled" ? (prev.mode==="sub" ? nextRenewal(prev.since) : addMonths(todayStr(),1)) : "";
+    Services.set(m.dataset.mode, {mode:m.value, since: m.value==="sub" ? todayStr() : "", until});
+  }
   if(d && safeDate(d.value)) Services.set(d.dataset.since, {mode:"sub", since:d.value});
+  if(u && safeDate(u.value)) Services.set(u.dataset.until, {mode:"cancelled", until:u.value});
   renderSvcSettings();
 });
 $("settingsBtn").addEventListener("click", openSettings);

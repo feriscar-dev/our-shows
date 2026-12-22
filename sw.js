@@ -1,7 +1,7 @@
 // Network-first: always try the live site, fall back to the cached copy only when offline.
 // Bump CACHE on every deploy.
-const CACHE = 'our-shows-v4';
-const ASSETS = ['./', './index.html', './app.js?v=4', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
+const CACHE = 'our-shows-v5';
+const ASSETS = ['./', './index.html', './app.js?v=5', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
